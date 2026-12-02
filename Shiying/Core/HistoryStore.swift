@@ -7,6 +7,7 @@ actor HistoryStore {
     private var db: OpaquePointer?
     private var cipher: ContentCipher?
     private var formatCache: [String: ClipFormat] = [:]
+    private var linkPreviewCache: [String: (title: String, host: String?)] = [:]
     private var suspended = false
     private var lockFD: Int32 = -1
     let location: URL
@@ -64,10 +65,16 @@ actor HistoryStore {
     func close() {
         cipher = nil
         formatCache.removeAll()
+        linkPreviewCache.removeAll()
         if let db { sqlite3_close(db); self.db = nil }
         if lockFD >= 0 { flock(lockFD, LOCK_UN); Darwin.close(lockFD); lockFD = -1 }
     }
-    func suspendKey() { cipher = nil; formatCache.removeAll(); suspended = true }
+    func suspendKey() {
+        cipher = nil
+        formatCache.removeAll()
+        linkPreviewCache.removeAll()
+        suspended = true
+    }
     private func requireCipher() throws -> ContentCipher {
         guard let cipher else { throw ShiyingError.key }; return cipher
     }
@@ -104,6 +111,7 @@ actor HistoryStore {
         var results: [ClipRow] = []
         let all = try records(), ids = Set(all.map(\.id))
         formatCache = formatCache.filter { ids.contains($0.key) }
+        linkPreviewCache = linkPreviewCache.filter { ids.contains($0.key) }
         for record in all {
             try Task.checkCancellation()
             if let kind, record.kind != kind { continue }
@@ -122,6 +130,16 @@ actor HistoryStore {
                 formatCache[record.id] = detected
                 if let format, !format.matches(detected) { continue }
             }
+            if record.kind == .link, linkPreviewCache[record.id] == nil {
+                let loaded = try content ?? payload(record.id)
+                content = loaded
+                let address = (loaded.plainText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let singleLine = address.split(whereSeparator: \.isNewline).joined(separator: " ")
+                let title = singleLine.count <= 320 ? singleLine : "\(singleLine.prefix(160))…\(singleLine.suffix(159))"
+                linkPreviewCache[record.id] = (title.isEmpty ? summary.title : title, URL(string: address)?.host)
+            }
+            let linkPreview = linkPreviewCache[record.id]
+            if let linkPreview { summary.title = linkPreview.title }
             var match = query.isEmpty || summary.title.localizedStandardContains(query) || summary.detail.localizedStandardContains(query)
             if !match && record.kind != .image {
                 let payload = try content ?? payload(record.id)
@@ -132,7 +150,7 @@ actor HistoryStore {
                     summary.detail = (start == text.startIndex ? "" : "…") + String(text[start..<end]).replacingOccurrences(of: "\n", with: " ")
                 }
             }
-            if match { results.append(ClipRow(record: record, summary: summary)) }
+            if match { results.append(ClipRow(record: record, summary: summary, linkHost: linkPreview?.host)) }
             await Task.yield()
         }
         return results

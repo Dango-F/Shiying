@@ -66,5 +66,55 @@ import CryptoKit
         }
         await store.close()
     }
+
+    func testLinkRowsDistinguishAddressesThatDifferOnlyInQuery() async throws {
+        Preferences.defaults.set("zh-Hans", forKey: "language")
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = HistoryStore(directory: directory, testKey: SymmetricKey(size: .bits256))
+        try await store.open()
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+
+        let address = "https://wiki.example.com/wiki/a-long-shared-document-identifier"
+        let query = "from_copylink"
+        let addressWithQuery = address + "?from=" + query
+        let mailAddress = "mailto:alex@example.com"
+        var originals: [String: String] = [:]
+        for url in [address, addressWithQuery, mailAddress] {
+            let payload = ClipPayload(items: [ClipItem(representations: [Representation(type: "public.utf8-plain-text", data: Data(url.utf8))])])
+            let legacyTitle = url == mailAddress ? mailAddress : "wiki.example.com"
+            let legacySummary = ClipSummary(title: legacyTitle, detail: "", hasText: true, format: ClipFormat(family: .link))
+            let id = try await store.insert(CapturedClip(kind: .link, payload: payload, summary: legacySummary, partial: false), now: .now.addingTimeInterval(60))
+            originals[id] = url
+        }
+
+        let rows = try await store.search("", kind: .link, savedOnly: false)
+        XCTAssertEqual(rows.count, 3)
+        let cell = ClipCell(frame: NSRect(x: 0, y: 0, width: 344, height: 60))
+        let labels = descendants(cell).compactMap { $0 as? NSTextField }
+        let title = try XCTUnwrap(labels.first { $0.identifier?.rawValue == "clip.title" })
+        let detail = try XCTUnwrap(labels.first { $0.identifier?.rawValue == "clip.detail" })
+        for row in rows {
+            let original = try XCTUnwrap(originals[row.record.id])
+            cell.configure(row, number: 1, query: "", section: nil)
+            XCTAssertEqual(title.stringValue, original)
+            let style = title.attributedStringValue.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+            XCTAssertEqual(style?.lineBreakMode, .byTruncatingMiddle)
+            XCTAssertEqual(detail.stringValue, original == mailAddress ? "链接 · 0秒前" : "链接 · 0秒前 · wiki.example.com")
+            _ = try Clipboard.write(try await store.payload(row.record.id), plain: false, to: board)
+            XCTAssertEqual(board.string(forType: .string), original)
+        }
+
+        let matches = try await store.search(query, kind: .link, savedOnly: false)
+        XCTAssertEqual(matches.count, 1)
+        cell.configure(try XCTUnwrap(matches.first), number: 1, query: query, section: nil)
+        let range = (title.stringValue as NSString).range(of: query)
+        XCTAssertNotEqual(range.location, NSNotFound)
+        if range.location != NSNotFound {
+            XCTAssertNotNil(title.attributedStringValue.attribute(.backgroundColor, at: range.location, effectiveRange: nil))
+        }
+        await store.close()
+    }
     private func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
 }

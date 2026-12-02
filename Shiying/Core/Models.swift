@@ -58,6 +58,7 @@ struct ClipRecord: Sendable, Identifiable {
 struct ClipRow: Sendable {
     let record: ClipRecord
     let summary: ClipSummary
+    var linkHost: String? = nil
 }
 struct StorageStats: Sendable {
     var count = 0

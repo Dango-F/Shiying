@@ -581,7 +581,12 @@ extension PanelController: NSMenuDelegate {
         let s = row.summary, r = row.record
         let hasVisibleTitle = !s.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let titleString = hasVisibleTitle ? s.title : L(r.kind.rawValue)
-        let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13 * Preferences.scale, weight: .medium), .foregroundColor: NSColor.labelColor]
+        var attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13 * Preferences.scale, weight: .medium), .foregroundColor: NSColor.labelColor]
+        if r.kind == .link {
+            let style = NSMutableParagraphStyle()
+            style.lineBreakMode = .byTruncatingMiddle
+            attributes[.paragraphStyle] = style
+        }
         let attributed = NSMutableAttributedString(string: titleString, attributes: attributes)
         if !query.isEmpty, hasVisibleTitle {
             let range = (titleString as NSString).range(of: query, options: [.caseInsensitive, .diacriticInsensitive])
@@ -593,7 +598,10 @@ extension PanelController: NSMenuDelegate {
         if displayFormat.count > 1 { info += " · " + String(format: L("format.itemCount"), displayFormat.count) }
         let formatInfo = info
         if let width = s.pixelWidth, let height = s.pixelHeight { info += " · \(width) × \(height)" }
-        else { info += " · " + ClipTime.label(for: r.copied) }
+        else {
+            info += " · " + ClipTime.label(for: r.copied)
+            if let host = row.linkHost, !host.isEmpty { info += " · " + host }
+        }
         // Normally the second line is metadata. Only reveal body context when
         // the search hits content beyond the title; never highlight metadata.
         var bodyRange: NSRange?
