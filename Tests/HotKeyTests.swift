@@ -21,25 +21,34 @@ import Carbon
         }
     }
 
-    func testRecorderAcceptsFnVAndRejectsBareV() throws {
+    func testRecorderAcceptsFnWithLetterKeys() throws {
         _ = NSApplication.shared
         let recorder = ShortcutRecorder(frame: .zero)
+        let hotkey = HotKey()
+        defer { hotkey.stop() }
         var captured: (UInt32, UInt32, String)?
         recorder.onRecorded = { captured = ($0, $1, $2) }
-        recorder.performClick(nil)
 
-        func key(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+        func key(_ code: Int, _ characters: String, _ flags: NSEvent.ModifierFlags) throws -> NSEvent {
             try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
-                timestamp: 0, windowNumber: 0, context: nil, characters: "v",
-                charactersIgnoringModifiers: "v", isARepeat: false, keyCode: UInt16(kVK_ANSI_V)))
+                timestamp: 0, windowNumber: 0, context: nil, characters: characters,
+                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: UInt16(code)))
         }
-        recorder.keyDown(with: try key([]))
-        XCTAssertNil(captured)
-        recorder.keyDown(with: try key(.function))
-        let (code, modifiers, title) = try XCTUnwrap(captured)
-        XCTAssertEqual(code, UInt32(kVK_ANSI_V))
-        XCTAssertEqual(modifiers, UInt32(kEventKeyModifierFnMask))
-        XCTAssertEqual(title, "Fn+V")
+
+        for (letterCode, letter) in [(kVK_ANSI_V, "v"), (kVK_ANSI_J, "j"), (kVK_ANSI_Z, "z")] {
+            captured = nil
+            recorder.performClick(nil)
+            recorder.keyDown(with: try key(letterCode, letter, []))
+            XCTAssertNil(captured)
+            recorder.keyDown(with: try key(kVK_LeftArrow, "\u{F702}", .function))
+            XCTAssertNil(captured)
+            recorder.keyDown(with: try key(letterCode, letter, .function))
+            let (code, modifiers, title) = try XCTUnwrap(captured, "Fn+\(letter.uppercased()) should be recorded")
+            XCTAssertEqual(code, UInt32(letterCode))
+            XCTAssertEqual(modifiers, UInt32(kEventKeyModifierFnMask))
+            XCTAssertEqual(title, "Fn+\(letter.uppercased())")
+            XCTAssertTrue(hotkey.register(code: code, modifiers: modifiers))
+        }
     }
 
     private func withStoredShortcut(modifiers: Int?, title: String?, check: () -> Void) {

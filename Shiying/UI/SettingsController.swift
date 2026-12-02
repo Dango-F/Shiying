@@ -337,6 +337,13 @@ import Carbon
 }
 
 @MainActor final class ShortcutRecorder: NSButton {
+    private static let letterKeyCodes = Set([
+        kVK_ANSI_A, kVK_ANSI_B, kVK_ANSI_C, kVK_ANSI_D, kVK_ANSI_E, kVK_ANSI_F, kVK_ANSI_G,
+        kVK_ANSI_H, kVK_ANSI_I, kVK_ANSI_J, kVK_ANSI_K, kVK_ANSI_L, kVK_ANSI_M, kVK_ANSI_N,
+        kVK_ANSI_O, kVK_ANSI_P, kVK_ANSI_Q, kVK_ANSI_R, kVK_ANSI_S, kVK_ANSI_T, kVK_ANSI_U,
+        kVK_ANSI_V, kVK_ANSI_W, kVK_ANSI_X, kVK_ANSI_Y, kVK_ANSI_Z
+    ].map(UInt16.init))
+
     var onRecorded: ((UInt32, UInt32, String) -> Void)?
     private var recording = false
     override init(frame: NSRect) {
@@ -354,15 +361,15 @@ import Carbon
         guard recording else { super.keyDown(with: event); return }
         if event.keyCode == 53 { cancelRecording(); return }
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
-        // AppKit also sets .function on special keys. Support Fn on the physical V key.
-        let fnV = event.keyCode == kVK_ANSI_V && event.modifierFlags.contains(.function)
-        guard fnV || !flags.intersection([.command, .option, .control]).isEmpty else { NSSound.beep(); return }
+        // AppKit also sets .function on special keys, so only record Fn for letter keys.
+        let fnLetter = event.modifierFlags.contains(.function) && Self.letterKeyCodes.contains(event.keyCode)
+        guard fnLetter || !flags.intersection([.command, .option, .control]).isEmpty else { NSSound.beep(); return }
         var modifiers: UInt32 = 0; var label = ""
         if flags.contains(.control) { modifiers |= UInt32(controlKey); label += "⌃" }
         if flags.contains(.option) { modifiers |= UInt32(optionKey); label += "⌥" }
         if flags.contains(.shift) { modifiers |= UInt32(shiftKey); label += "⇧" }
         if flags.contains(.command) { modifiers |= UInt32(cmdKey); label += "⌘" }
-        if fnV { modifiers |= UInt32(kEventKeyModifierFnMask); label += "Fn+" }
+        if fnLetter { modifiers |= UInt32(kEventKeyModifierFnMask); label += "Fn+" }
         label += event.keyCode == 49 ? "Space" : event.charactersIgnoringModifiers?.uppercased() ?? "\(event.keyCode)"
         recording = false; onRecorded?(UInt32(event.keyCode), modifiers, label); updateTitle()
     }
